@@ -93,7 +93,7 @@ func SizeWithinPercent(a, b int64, percent float64) bool {
 
 // SimilarSizeThreshold is the percentage used to consider two files of the same
 // extension as near-identical candidates for the perception step.
-const SimilarSizeThreshold = 99.0
+const SimilarSizeThreshold = 95.0
 
 // copyMarkers are substrings that indicate a filename is a copy, backup or
 // derivative of another file. Presence of any marker increases the
