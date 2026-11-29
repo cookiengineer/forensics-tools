@@ -1,8 +1,13 @@
 package structs
 
-import "torrent/utils"
+import "encoding/base32"
+import "encoding/hex"
+import "errors"
+import "fmt"
+import "net/url"
 import "slices"
 import "strings"
+import "torrent/utils"
 
 type Magnet struct {
 	ExactTopic  string   `url:"xt"`
@@ -28,77 +33,67 @@ func NewMagnet(raw string) Magnet {
 
 func (magnet *Magnet) Parse(raw string) {
 
-	if strings.HasPrefix(raw, "magnet:?") {
+	if !strings.HasPrefix(raw, "magnet:?") {
+		return
+	}
 
-		tmp1 := strings.TrimSpace(raw[8:])
-		parameters := strings.Split(tmp1, "&")
+	values, err := url.ParseQuery(raw[len("magnet:?"):])
 
-		for p := 0; p < len(parameters); p++ {
+	if err != nil && len(values) == 0 {
+		return
+	}
 
-			parameter := parameters[p]
-			tmp2 := strings.Split(parameter, "=")
+	for _, exactTopic := range values["xt"] {
 
-			if len(tmp2) == 2 {
+		if strings.HasPrefix(strings.ToLower(exactTopic), "urn:btih:") {
 
-				if tmp2[0] == "xt" {
-
-					if strings.HasPrefix(tmp2[1], "urn:btih:") {
-						magnet.ExactTopic = tmp2[1]
-					}
-
-				} else if tmp2[0] == "xl" {
-
-					if utils.IsNumber(tmp2[1]) {
-						magnet.ExactLength = tmp2[1]
-					}
-
-				} else if tmp2[0] == "xs" {
-
-					if strings.HasPrefix(tmp2[1], "http://") || strings.HasPrefix(tmp2[1], "https://") {
-						magnet.ExactSource = tmp2[1]
-					}
-
-				} else if tmp2[0] == "dn" {
-
-					name := utils.ToFilename(utils.ToASCII(tmp2[1]))
-
-					if name != "" {
-						magnet.DisplayName = name
-					}
-
-				} else if tmp2[0] == "tr" {
-
-					if strings.HasPrefix(tmp2[1], "http://") || strings.HasPrefix(tmp2[1], "https://") || strings.HasPrefix(tmp2[1], "udp://") {
-
-						if !slices.Contains(magnet.Trackers, tmp2[1]) {
-							magnet.Trackers = append(magnet.Trackers, tmp2[1])
-						}
-
-					}
-
-				} else if tmp2[0] == "ws" {
-
-					if strings.HasPrefix(tmp2[1], "http://") || strings.HasPrefix(tmp2[1], "https://") {
-
-						if !slices.Contains(magnet.Trackers, tmp2[1]) {
-							magnet.WebSeeds = append(magnet.WebSeeds, tmp2[1])
-						}
-
-					}
-
-				}
-
+			if magnet.ExactTopic == "" {
+				magnet.ExactTopic = "urn:btih:" + exactTopic[len("urn:btih:"):]
 			}
 
 		}
 
 	}
 
+	for _, exactLength := range values["xl"] {
+
+		if magnet.ExactLength == "" && utils.IsNumber(exactLength) {
+			magnet.ExactLength = exactLength
+		}
+
+	}
+
+	for _, exactSource := range values["xs"] {
+
+		if magnet.ExactSource == "" && (strings.HasPrefix(exactSource, "http://") || strings.HasPrefix(exactSource, "https://")) {
+			magnet.ExactSource = exactSource
+		}
+
+	}
+
+	for _, displayName := range values["dn"] {
+
+		if magnet.DisplayName == "" {
+			magnet.DisplayName = strings.TrimSpace(displayName)
+		}
+
+	}
+
+	for _, tracker := range values["tr"] {
+		magnet.AddTracker(tracker)
+	}
+
+	for _, webSeed := range values["ws"] {
+		magnet.AddWebSeed(webSeed)
+	}
+
 }
 
 func (magnet *Magnet) AddTracker(tracker string) {
 
-	if strings.HasPrefix(tracker, "http://") || strings.HasPrefix(tracker, "https://") || strings.HasPrefix(tracker, "udp://") {
+	tracker = strings.TrimSpace(tracker)
+
+	if isTrackerURL(tracker) {
 
 		if !slices.Contains(magnet.Trackers, tracker) {
 			magnet.Trackers = append(magnet.Trackers, tracker)
@@ -108,39 +103,126 @@ func (magnet *Magnet) AddTracker(tracker string) {
 
 }
 
-func (magnet *Magnet) Render() string {
+func (magnet *Magnet) AddWebSeed(webSeed string) {
 
-	var result string
+	webSeed = strings.TrimSpace(webSeed)
 
-	if strings.HasPrefix(magnet.ExactTopic, "urn:btih:") {
+	if isWebSeedURL(webSeed) {
 
-		result = "magnet:?xt=" + magnet.ExactTopic
-
-		if magnet.DisplayName != "" {
-			result += "&dn=" + magnet.DisplayName
-		}
-
-		// TODO: ExactSource
-		// TODO: ExactLength
-
-		if len(magnet.Trackers) > 0 {
-
-			for t := 0; t < len(magnet.Trackers); t++ {
-				result += "&tr=" + magnet.Trackers[t]
-			}
-
-		}
-
-		if len(magnet.WebSeeds) > 0 {
-
-			for w := 0; w < len(magnet.WebSeeds); w++ {
-				result += "&ws=" + magnet.WebSeeds[w]
-			}
-
+		if !slices.Contains(magnet.WebSeeds, webSeed) {
+			magnet.WebSeeds = append(magnet.WebSeeds, webSeed)
 		}
 
 	}
 
-	return result
+}
+
+func (magnet *Magnet) InfoHash() ([20]byte, error) {
+
+	var result [20]byte
+
+	if !strings.HasPrefix(strings.ToLower(magnet.ExactTopic), "urn:btih:") {
+		return result, errors.New("magnet: missing urn:btih exact topic")
+	}
+
+	value := magnet.ExactTopic[len("urn:btih:"):]
+
+	switch len(value) {
+
+	case 40:
+
+		decoded, err := hex.DecodeString(value)
+
+		if err != nil {
+			return result, fmt.Errorf("magnet: invalid hex info hash: %w", err)
+		}
+
+		copy(result[:], decoded)
+
+	case 32:
+
+		decoded, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(value))
+
+		if err != nil {
+			return result, fmt.Errorf("magnet: invalid base32 info hash: %w", err)
+		}
+
+		copy(result[:], decoded)
+
+	default:
+		return result, fmt.Errorf("magnet: invalid info hash length %d", len(value))
+
+	}
+
+	return result, nil
+
+}
+
+func (magnet *Magnet) Render() string {
+
+	if !strings.HasPrefix(strings.ToLower(magnet.ExactTopic), "urn:btih:") {
+		return ""
+	}
+
+	var result strings.Builder
+
+	result.WriteString("magnet:?xt=")
+	result.WriteString(escapeMagnetValue(magnet.ExactTopic))
+
+	if magnet.DisplayName != "" {
+		result.WriteString("&dn=")
+		result.WriteString(escapeMagnetValue(magnet.DisplayName))
+	}
+
+	if magnet.ExactLength != "" {
+		result.WriteString("&xl=")
+		result.WriteString(escapeMagnetValue(magnet.ExactLength))
+	}
+
+	if magnet.ExactSource != "" {
+		result.WriteString("&xs=")
+		result.WriteString(escapeMagnetValue(magnet.ExactSource))
+	}
+
+	for _, tracker := range magnet.Trackers {
+		result.WriteString("&tr=")
+		result.WriteString(escapeMagnetValue(tracker))
+	}
+
+	for _, webSeed := range magnet.WebSeeds {
+		result.WriteString("&ws=")
+		result.WriteString(escapeMagnetValue(webSeed))
+	}
+
+	return result.String()
+
+}
+
+func isTrackerURL(value string) bool {
+
+	value = strings.ToLower(strings.TrimSpace(value))
+
+	return strings.HasPrefix(value, "http://") ||
+		strings.HasPrefix(value, "https://") ||
+		strings.HasPrefix(value, "udp://")
+
+}
+
+func isWebSeedURL(value string) bool {
+
+	value = strings.ToLower(strings.TrimSpace(value))
+
+	return strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://")
+
+}
+
+func escapeMagnetValue(value string) string {
+
+	escaped := url.QueryEscape(value)
+
+	escaped = strings.ReplaceAll(escaped, "%3A", ":")
+	escaped = strings.ReplaceAll(escaped, "%2F", "/")
+
+	return escaped
 
 }

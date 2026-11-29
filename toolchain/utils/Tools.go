@@ -18,6 +18,7 @@ var Tools map[string]string = map[string]string{
 	"reddit-archive":    "/tools/reddit/cmds/reddit-archive/main.go",
 	"sql-extract":       "/tools/sql/cmds/sql-extract/main.go",
 	"sql-tables":        "/tools/sql/cmds/sql-tables/main.go",
+	"torrent-dl":        "/tools/torrent/cmds/torrent-dl/main.go",
 	"torrent-magnetify": "/tools/torrent/cmds/torrent-magnetify/main.go",
 	"totp-extract":      "/tools/totp/cmds/totp-extract/main.go",
 	"yt-mp3":            "/tools/yt-dlp/cmds/yt-mp3/main.go",

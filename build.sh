@@ -66,7 +66,8 @@ if [[ "$GO" != "" ]]; then
 	build "linux" "amd64" "sql" "cmds/sql-extract";
 	build "linux" "amd64" "sql" "cmds/sql-tables";
 
-	build "linux" "amd64" "torrent" "cmds/magnetify";
+	build "linux" "amd64" "torrent" "cmds/torrent-dl";
+	build "linux" "amd64" "torrent" "cmds/torrent-magnetify";
 
 	build "linux" "amd64" "totp" "cmds/totp-export";
 
