@@ -81,7 +81,7 @@ func main() {
 
 			if strings.Contains(url, "?") {
 
-				tmp := strings.TrimSpace(url[strings.LastIndex(url, "/")+1:strings.Index(url, "?")])
+				tmp := strings.TrimSpace(url[strings.LastIndex(url, "/")+1 : strings.Index(url, "?")])
 
 				if pattern.MatchString(tmp) == true {
 					extension_id = tmp
@@ -90,7 +90,6 @@ func main() {
 			} else {
 
 				tmp := strings.TrimSpace(url[strings.LastIndex(url, "/")+1:])
-
 
 				if pattern.MatchString(tmp) == true {
 					extension_id = tmp
@@ -149,14 +148,14 @@ func main() {
 
 						} else {
 
-							fmt.Fprintln(os.Stderr, "ERROR: Cannot write to \"" + output + "\"")
+							fmt.Fprintln(os.Stderr, "ERROR: Cannot write to \""+output+"\"")
 							os.Exit(1)
 
 						}
 
 					} else {
 
-						fmt.Fprintln(os.Stderr, "ERROR: Cannot write to \"" + output + "\"")
+						fmt.Fprintln(os.Stderr, "ERROR: Cannot write to \""+output+"\"")
 						os.Exit(1)
 
 					}
@@ -192,4 +191,3 @@ func main() {
 	}
 
 }
-

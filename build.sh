@@ -71,6 +71,9 @@ if [[ "$GO" != "" ]]; then
 
 	build "linux" "amd64" "totp" "cmds/totp-export";
 
+	build "linux" "amd64" "archive" "cmds/archive-pack";
+	build "linux" "amd64" "archive" "cmds/archive-unpack";
+
 	build "linux" "amd64" "crx" "cmds/uncrx";
 
 	build "linux" "amd64" "zip" "cmds/zip-bruteforce";

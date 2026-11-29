@@ -20,8 +20,8 @@ The [toolchain](/toolchain) folder contains one entry point:
 
 ## Tools / Features
 
-- [ ] [archive-pack](/tools/archive/cmds/archive-pack/main.go) packs any known archive files
-- [ ] [archive-unpack](/tools/archive/cmds/archive-unpack/main.go) unpacks any known archive files
+- [x] [archive-pack](/tools/archive/cmds/archive-pack/main.go) packs any known archive files
+- [x] [archive-unpack](/tools/archive/cmds/archive-unpack/main.go) unpacks any known archive files
 - [x] [crx-dl](/tools/crx/cmds/crx-dl/main.go) downloads Chromium extension files
 - [x] [crx-extract](/tools/crx/cmds/crx-extract/main.go) extracts Chromium extension files
 - [x] [dns-iscensored](/tools/dns/cmds/dns-iscensored/main.go) checks whether a domain is censored
@@ -38,7 +38,7 @@ The [toolchain](/toolchain) folder contains one entry point:
 - [ ] [reddit-archive](/tools/reddit/cmds/reddit-archive/main.go) downloads subreddits and threads
 - [x] [sql-extract](/tools/sql/cmds/sql-extract/main.go) extracts a specific table from large SQL dump files
 - [x] [sql-tables](/tools/sql/cmds/sql-tables/main.go) lists a table index of large SQL dump files
-- [x] [torrent-dl](/tools/torrent/cmds/torrent-dl/main.go) downloads magnet links and `.torrent` files with fallback trackers
+- [x] [torrent-dl](/tools/torrent/cmds/torrent-dl/main.go) downloads magnet links, torrent URLs, and `.torrent` files with fallback trackers
 - [x] [torrent-magnetify](/tools/torrent/cmds/torrent-magnetify/main.go) adds default trackers to torrent magnet links
 - [x] [totp-extract](/tools/totp/cmds/totp-extract/main.go) extracts OTP password seeds from screenshots or camera photos of QR codes
 - [ ] [yt-mp3](/tools/yt-dlp/cmds/yt-mp3/main.go) downloads streams as MP3 files
