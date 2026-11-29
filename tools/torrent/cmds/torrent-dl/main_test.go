@@ -1,9 +1,13 @@
 package main
 
+import "context"
+import "net/http"
+import "net/http/httptest"
 import "os"
 import "path/filepath"
 import "strings"
 import "testing"
+import "time"
 import "torrent/parsers/bencode"
 import "torrent/structs"
 
@@ -96,6 +100,199 @@ func TestWriteAndFindTorrentFile(t *testing.T) {
 
 	if foundPath != path || foundTorrent == nil || foundTorrent.InfoHash != torrent.InfoHash {
 		t.Fatalf("matching torrent was not found")
+	}
+
+}
+
+func TestIsHTTPURL(t *testing.T) {
+
+	valid := []string{"http://example.com/file", "https://example.com/file", "HTTPS://example.com/file"}
+
+	for _, value := range valid {
+		if !isHTTPURL(value) {
+			t.Fatalf("expected HTTP URL: %q", value)
+		}
+	}
+
+	invalid := []string{"ftp://example.com/file", "magnet:?xt=urn:btih:abc", "/tmp/file.torrent"}
+
+	for _, value := range invalid {
+		if isHTTPURL(value) {
+			t.Fatalf("unexpected HTTP URL: %q", value)
+		}
+	}
+
+}
+
+func TestRunRejectsUnsupportedURLScheme(t *testing.T) {
+
+	err := run(context.Background(), "ftp://example.com/file.torrent", options{
+		Directory:         t.TempDir(),
+		NoDefaultTrackers: true,
+		Timeout:           5 * time.Second,
+	})
+
+	if err == nil || !strings.Contains(err.Error(), "unsupported URL scheme") {
+		t.Fatalf("expected unsupported URL scheme error, got %v", err)
+	}
+
+}
+
+func TestFetchTorrentURL(t *testing.T) {
+
+	data := testTorrentData(t, "test.bin", 4, 4)
+
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+
+		writer.Header().Set("Content-Type", "application/x-bittorrent")
+		writer.Write(data)
+
+	}))
+
+	defer server.Close()
+
+	directory := t.TempDir()
+
+	torrent, path, downloaded, err := fetchTorrentURL(context.Background(), server.URL+"/download-url", directory, false, 5*time.Second)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected, err := structs.ParseTorrent(data)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if torrent.InfoHash != expected.InfoHash {
+		t.Fatal("downloaded torrent has an unexpected info hash")
+	}
+
+	if string(downloaded) != string(data) {
+		t.Fatal("downloaded torrent bytes do not match")
+	}
+
+	if path != filepath.Join(directory, "test.bin.torrent") {
+		t.Fatalf("unexpected torrent path: %s", path)
+	}
+
+	written, err := os.ReadFile(path)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(written) != string(data) {
+		t.Fatal("saved torrent bytes do not match")
+	}
+
+}
+
+func TestFetchTorrentURLRejectsInvalidTorrent(t *testing.T) {
+
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "text/html")
+		writer.Write([]byte("<html>not a torrent</html>"))
+	}))
+
+	defer server.Close()
+
+	directory := t.TempDir()
+
+	if _, _, _, err := fetchTorrentURL(context.Background(), server.URL+"/download-url", directory, false, 5*time.Second); err == nil {
+		t.Fatal("expected invalid torrent error")
+	}
+
+	entries, err := os.ReadDir(directory)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".torrent") || strings.HasSuffix(entry.Name(), ".part") {
+			t.Fatalf("temporary or invalid torrent file was left behind: %s", entry.Name())
+		}
+	}
+
+}
+
+func TestFetchTorrentURLHTTPStatus(t *testing.T) {
+
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		http.Error(writer, "not found", http.StatusNotFound)
+	}))
+
+	defer server.Close()
+
+	if _, _, _, err := fetchTorrentURL(context.Background(), server.URL+"/missing.torrent", t.TempDir(), false, 5*time.Second); err == nil {
+		t.Fatal("expected HTTP status error")
+	}
+
+}
+
+func TestFetchTorrentURLCollision(t *testing.T) {
+
+	firstData := testTorrentData(t, "test.bin", 4, 4)
+	secondData := testTorrentData(t, "test.bin", 8, 8)
+
+	firstServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Write(firstData)
+	}))
+
+	defer firstServer.Close()
+
+	secondServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Write(secondData)
+	}))
+
+	defer secondServer.Close()
+
+	directory := t.TempDir()
+
+	_, path, _, err := fetchTorrentURL(context.Background(), firstServer.URL+"/first.torrent", directory, false, 5*time.Second)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, _, err := fetchTorrentURL(context.Background(), secondServer.URL+"/second.torrent", directory, false, 5*time.Second); err == nil {
+		t.Fatal("expected collision error")
+	}
+
+	original, err := os.ReadFile(path)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(original) != string(firstData) {
+		t.Fatal("collision overwrote the original torrent file")
+	}
+
+	_, forcedPath, forcedData, err := fetchTorrentURL(context.Background(), secondServer.URL+"/second.torrent", directory, true, 5*time.Second)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if forcedPath != path {
+		t.Fatalf("unexpected forced path: %s", forcedPath)
+	}
+
+	if string(forcedData) != string(secondData) {
+		t.Fatal("forced download returned unexpected bytes")
+	}
+
+	written, err := os.ReadFile(forcedPath)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(written) != string(secondData) {
+		t.Fatal("forced download did not overwrite the torrent file")
 	}
 
 }

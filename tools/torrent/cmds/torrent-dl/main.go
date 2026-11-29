@@ -6,6 +6,9 @@ import "encoding/hex"
 import "errors"
 import "flag"
 import "fmt"
+import "io"
+import "net/http"
+import "net/url"
 import "os"
 import "os/signal"
 import "path/filepath"
@@ -34,6 +37,7 @@ func main() {
 	showUsage := func() {
 
 		fmt.Println("Usage: torrent-dl <magnet:url>")
+		fmt.Println("Usage: torrent-dl <http(s)://torrent-url>")
 		fmt.Println("Usage: torrent-dl <file.torrent>")
 		fmt.Println("")
 		fmt.Println("Options:")
@@ -51,6 +55,9 @@ func main() {
 		fmt.Println("")
 		fmt.Println("    # download a magnet link")
 		fmt.Println("    torrent-dl \"magnet:?xt=urn:btih:a55ac5f0580c53777cfa765d1f86e50dcac50fc0\"")
+		fmt.Println("")
+		fmt.Println("    # download the .torrent file from an HTTP(S) URL first")
+		fmt.Println("    torrent-dl https://example.com/path/to/example.torrent")
 		fmt.Println("")
 		fmt.Println("    # download using an existing .torrent file")
 		fmt.Println("    torrent-dl ./example.torrent")
@@ -109,6 +116,8 @@ func main() {
 }
 
 func run(ctx context.Context, argument string, settings options) error {
+
+	argument = strings.TrimSpace(argument)
 
 	if settings.Directory == "" {
 		settings.Directory = "."
@@ -200,6 +209,34 @@ func run(ctx context.Context, argument string, settings options) error {
 			webSeeds = mergeStrings(torrent.URLList, magnet.WebSeeds)
 
 		}
+
+	} else if isHTTPURL(argument) {
+
+		fmt.Printf("> Torrent URL: %s\n", argument)
+
+		var torrentPath string
+		var err error
+
+		torrent, torrentPath, _, err = fetchTorrentURL(ctx, argument, settings.Directory, settings.Force, settings.Timeout)
+
+		if err != nil {
+			return err
+		}
+
+		fmt.Printf("> Downloaded torrent file: %s\n", torrentPath)
+		fmt.Printf("> Info hash: %s\n", hex.EncodeToString(torrent.InfoHash[:]))
+
+		trackerURLs = torrent.Trackers()
+
+		if !settings.NoDefaultTrackers {
+			trackerURLs = mergeStrings(trackerURLs, trackers.Trackers)
+		}
+
+		webSeeds = torrent.URLList
+
+	} else if strings.Contains(argument, "://") {
+
+		return fmt.Errorf("unsupported URL scheme: %s", argument)
 
 	} else {
 
@@ -540,6 +577,155 @@ func findMatchingTorrent(directory string, infoHash [20]byte) (string, *structs.
 	}
 
 	return "", nil, nil
+
+}
+
+const maxTorrentFileSize int64 = 64 << 20
+
+type progressWriter struct {
+	writer io.Writer
+	bar    *progress.Bar
+}
+
+func (writer *progressWriter) Write(data []byte) (int, error) {
+
+	count, err := writer.writer.Write(data)
+
+	if count > 0 {
+		writer.bar.Add(int64(count))
+	}
+
+	return count, err
+
+}
+
+func isHTTPURL(value string) bool {
+
+	value = strings.ToLower(strings.TrimSpace(value))
+
+	return strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://")
+
+}
+
+func fetchTorrentURL(ctx context.Context, rawURL string, directory string, force bool, timeout time.Duration) (*structs.Torrent, string, []byte, error) {
+
+	parsedURL, err := url.Parse(strings.TrimSpace(rawURL))
+
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("invalid torrent URL: %w", err)
+	}
+
+	scheme := strings.ToLower(parsedURL.Scheme)
+
+	if scheme != "http" && scheme != "https" {
+		return nil, "", nil, fmt.Errorf("unsupported torrent URL scheme: %s", parsedURL.Scheme)
+	}
+
+	if directory == "" {
+		directory = "."
+	}
+
+	if err := os.MkdirAll(directory, 0755); err != nil {
+		return nil, "", nil, fmt.Errorf("cannot create output directory: %w", err)
+	}
+
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+
+	request, err := http.NewRequestWithContext(ctx, "GET", parsedURL.String(), nil)
+
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("cannot create torrent URL request: %w", err)
+	}
+
+	request.Header.Set("User-Agent", "torrent-dl/1.0")
+	request.Header.Set("Accept", "application/x-bittorrent, application/octet-stream, */*")
+	request.Header.Set("Accept-Encoding", "identity")
+
+	client := &http.Client{Timeout: timeout}
+	response, err := client.Do(request)
+
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("cannot download torrent file: %w", err)
+	}
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 512))
+		message := strings.TrimSpace(string(body))
+
+		if message != "" {
+			return nil, "", nil, fmt.Errorf("torrent URL returned HTTP status %d: %s", response.StatusCode, message)
+		}
+
+		return nil, "", nil, fmt.Errorf("torrent URL returned HTTP status %d", response.StatusCode)
+
+	}
+
+	if response.ContentLength > maxTorrentFileSize {
+		return nil, "", nil, fmt.Errorf("torrent file is too large: %d bytes", response.ContentLength)
+	}
+
+	tempFile, err := os.CreateTemp(directory, ".torrent-dl-*.part")
+
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("cannot create temporary torrent file: %w", err)
+	}
+
+	tempPath := tempFile.Name()
+
+	defer os.Remove(tempPath)
+
+	bar := progress.New("torrent", response.ContentLength, "bytes", 1)
+	writer := &progressWriter{writer: tempFile, bar: bar}
+
+	written, err := io.Copy(writer, io.LimitReader(response.Body, maxTorrentFileSize+1))
+
+	if err != nil {
+		tempFile.Close()
+		bar.Fail()
+		return nil, "", nil, fmt.Errorf("cannot download torrent file: %w", err)
+	}
+
+	if written > maxTorrentFileSize {
+		tempFile.Close()
+		bar.Fail()
+		return nil, "", nil, fmt.Errorf("torrent file is too large")
+	}
+
+	if err := tempFile.Close(); err != nil {
+		bar.Fail()
+		return nil, "", nil, fmt.Errorf("cannot close temporary torrent file: %w", err)
+	}
+
+	if bar.Total <= 0 && written > 0 {
+		bar.SetTotal(written)
+	}
+
+	bar.Finish()
+
+	data, err := os.ReadFile(tempPath)
+
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("cannot read downloaded torrent file: %w", err)
+	}
+
+	torrent, err := structs.ParseTorrent(data)
+
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("downloaded file is not a valid .torrent: %w", err)
+	}
+
+	path, err := writeTorrentFile(directory, torrent, data, force)
+
+	if err != nil {
+		return nil, "", nil, err
+	}
+
+	return torrent, path, data, nil
 
 }
 

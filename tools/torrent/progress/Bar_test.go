@@ -77,6 +77,29 @@ func TestBarFailKeepsProgress(t *testing.T) {
 
 }
 
+func TestBarUnknownTotal(t *testing.T) {
+
+	var output bytes.Buffer
+
+	bar := New("torrent", 0, "bytes", 1)
+	bar.Out = &output
+	bar.TTY = false
+
+	bar.Add(1024)
+	bar.Finish()
+
+	text := output.String()
+
+	if !strings.Contains(text, "torrent 1024 bytes") {
+		t.Fatalf("missing byte count: %q", text)
+	}
+
+	if strings.Contains(text, "NaN") || strings.Contains(text, "0.0%") {
+		t.Fatalf("unexpected percentage formatting for unknown total: %q", text)
+	}
+
+}
+
 func TestFormatDuration(t *testing.T) {
 
 	if formatDuration(65*time.Second) != "01:05" {

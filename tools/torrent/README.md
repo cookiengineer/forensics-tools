@@ -29,6 +29,9 @@ torrent-magnetify "magnet:?xt=urn:btih:a55ac5f0580c53777cfa765d1f86e50dcac50fc0"
 # Download a magnet link and its files into the current directory
 torrent-dl "magnet:?xt=urn:btih:a55ac5f0580c53777cfa765d1f86e50dcac50fc0";
 
+# Download the .torrent file from an HTTP(S) URL first, then its files
+torrent-dl https://example.com/path/to/example.torrent;
+
 # Use an existing .torrent file instead
 torrent-dl ./example.torrent;
 ```
@@ -49,6 +52,8 @@ torrent-dl ./example.torrent;
 ## Behavior
 
 - Magnet links are patched with the embedded default trackers before announcing.
+- HTTP(S) URLs are fetched as `.torrent` files first, saved to the output directory as
+  `<torrent-name>.torrent`, and then used for the file download automatically.
 - `.torrent` input files are used as-is and are not rewritten; the embedded default trackers are
   merged only at runtime.
 - If a matching `.torrent` file already exists in the output directory, it is reused instead of

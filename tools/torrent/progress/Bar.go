@@ -172,11 +172,23 @@ func (bar *Bar) formatLocked(now time.Time) string {
 		current = total
 	}
 
-	percent := 0.0
+	if total <= 0 {
 
-	if total > 0 {
-		percent = float64(current) / float64(total) * 100.0
+		line := fmt.Sprintf("%s %d %s", bar.Label, current, bar.Unit)
+		elapsed := now.Sub(bar.start).Seconds()
+
+		if elapsed > 0 && bar.UnitBytes > 0 {
+
+			rate := float64(current*bar.UnitBytes) / elapsed
+			line += " " + formatRate(rate)
+
+		}
+
+		return line
+
 	}
+
+	percent := float64(current) / float64(total) * 100.0
 
 	width := 20
 	filled := 0
