@@ -15,6 +15,7 @@ var Tools map[string]string = map[string]string{
 	"http-serve":        "/tools/http/cmds/http-serve/main.go",
 	"memdump-keepass":   "/tools/memdump/cmds/memdump-keepass/main.go",
 	"npm-dl":            "/tools/npm/cmds/npm-dl/main.go",
+	"pdf-unredact":      "/tools/pdf/cmds/pdf-unredact/main.go",
 	"reddit-archive":    "/tools/reddit/cmds/reddit-archive/main.go",
 	"sql-extract":       "/tools/sql/cmds/sql-extract/main.go",
 	"sql-tables":        "/tools/sql/cmds/sql-tables/main.go",
